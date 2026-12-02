@@ -1,0 +1,27 @@
+plugins {
+    id 'application'
+}
+
+repositories {
+    mavenCentral()
+}
+
+def jmeVersion = '3.9.0-stable'
+
+dependencies {
+    implementation "org.jmonkeyengine:jme3-core:$jmeVersion"
+    runtimeOnly "org.jmonkeyengine:jme3-desktop:$jmeVersion"
+    runtimeOnly "org.jmonkeyengine:jme3-lwjgl3:$jmeVersion"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+}
+
+application {
+    mainClass = 'game.Main'
+
+    if (System.getProperty('os.name').startsWith('Mac')) {
+        applicationDefaultJvmArgs = ['-XstartOnFirstThread']
+    }
+}
