@@ -6,6 +6,7 @@ import com.jme3.input.KeyInput;
 import com.jme3.input.controls.ActionListener;
 import com.jme3.input.controls.KeyTrigger;
 import com.jme3.material.Material;
+import com.jme3.material.RenderState;
 import com.jme3.material.RenderState.BlendMode;
 import com.jme3.math.ColorRGBA;
 import com.jme3.math.Vector3f;
@@ -19,36 +20,16 @@ import com.jme3.texture.Texture;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.List;
-import java.util.Locale;
 
-import static game.Walker.Direction.*;
-
-public class Main extends SimpleApplication {
+public class Main extends SimpleApplication implements ActionListener {
     private static final int TILE_SIZE = 16;
     private static final int SPRITE_WIDTH = 16;
     private static final int SPRITE_HEIGHT = 24;
     private static final int SPRITE_FRAMES = 3;
 
-    private enum MoveKey {
-        UP(KeyInput.KEY_UP, NORTH), W(KeyInput.KEY_W, NORTH),
-        DOWN(KeyInput.KEY_DOWN, SOUTH), S(KeyInput.KEY_S, SOUTH),
-        LEFT(KeyInput.KEY_LEFT, WEST), A(KeyInput.KEY_A, WEST),
-        RIGHT(KeyInput.KEY_RIGHT, EAST), D(KeyInput.KEY_D, EAST);
-
-        final int keyCode;
-        final Walker.Direction direction;
-
-        MoveKey(int keyCode, Walker.Direction direction) {
-            this.keyCode = keyCode;
-            this.direction = direction;
-        }
-    }
-
     private final Node room = new Node("Tile map");
-    private final List<MoveKey> heldKeys = new ArrayList<>();
-    private final EnumMap<Walker.Direction, Material[]> characterArt = new EnumMap<>(Walker.Direction.class);
+    private final ArrayList<String> heldKeys = new ArrayList<>();
+    private final Material[][] characterArt = new Material[4][SPRITE_FRAMES];
     private TileMap map;
     private Walker player;
     private Geometry sprite;
@@ -97,8 +78,7 @@ public class Main extends SimpleApplication {
         if (windowWidth != cam.getWidth() || windowHeight != cam.getHeight()) {
             fitRoomToWindow();
         }
-        var direction = heldKeys.isEmpty() ? null : heldKeys.getLast().direction;
-        player.update(Math.min(tpf, 0.1f), direction);
+        player.update(Math.min(tpf, 0.1f), movementDirection());
         drawPlayer();
     }
 
@@ -109,17 +89,45 @@ public class Main extends SimpleApplication {
     }
 
     private void bindControls() {
-        ActionListener movement = (name, pressed, time) -> {
-            MoveKey key = MoveKey.valueOf(name);
-            heldKeys.remove(key);
-            if (pressed) {
-                heldKeys.add(key);
-            }
-        };
-        for (MoveKey key : MoveKey.values()) {
-            inputManager.addMapping(key.name(), new KeyTrigger(key.keyCode));
-            inputManager.addListener(movement, key.name());
+        bindKey("up", KeyInput.KEY_UP);
+        bindKey("down", KeyInput.KEY_DOWN);
+        bindKey("left", KeyInput.KEY_LEFT);
+        bindKey("right", KeyInput.KEY_RIGHT);
+        bindKey("w", KeyInput.KEY_W);
+        bindKey("s", KeyInput.KEY_S);
+        bindKey("a", KeyInput.KEY_A);
+        bindKey("d", KeyInput.KEY_D);
+    }
+
+    private void bindKey(String name, int keyCode) {
+        inputManager.addMapping(name, new KeyTrigger(keyCode));
+        inputManager.addListener(this, name);
+    }
+
+    @Override
+    public void onAction(String name, boolean pressed, float tpf) {
+        heldKeys.remove(name);
+        if (pressed) {
+            heldKeys.add(name);
         }
+    }
+
+    private int movementDirection() {
+        if (heldKeys.isEmpty()) {
+            return Walker.NO_INPUT;
+        }
+        // If two keys are down, use the one pressed most recently.
+        String key = heldKeys.get(heldKeys.size() - 1);
+        if (key.equals("up") || key.equals("w")) {
+            return Walker.NORTH;
+        } else if (key.equals("down") || key.equals("s")) {
+            return Walker.SOUTH;
+        } else if (key.equals("left") || key.equals("a")) {
+            return Walker.WEST;
+        } else if (key.equals("right") || key.equals("d")) {
+            return Walker.EAST;
+        }
+        return Walker.NO_INPUT;
     }
 
     private void fitRoomToWindow() {
@@ -132,24 +140,27 @@ public class Main extends SimpleApplication {
 
         int roomWidth = map.width() * TILE_SIZE;
         int roomHeight = map.height() * TILE_SIZE;
-        float fit = Math.min((float) windowWidth / roomWidth, (float) windowHeight / roomHeight);
+        float scale = Math.min((float) windowWidth / roomWidth, (float) windowHeight / roomHeight);
         // Use whole multiples of a pixel whenever the window can fit the room at native size.
-        float scale = fit >= 1f ? (float) Math.floor(fit) : fit;
+        if (scale >= 1f) {
+            scale = (int) scale;
+        }
         room.setLocalScale(scale);
-        room.setLocalTranslation((float) Math.floor((windowWidth - roomWidth * scale) / 2f),
-                (float) Math.floor((windowHeight - roomHeight * scale) / 2f), 0f);
+        float left = (float) Math.floor((windowWidth - roomWidth * scale) / 2f);
+        float bottom = (float) Math.floor((windowHeight - roomHeight * scale) / 2f);
+        room.setLocalTranslation(left, bottom, 0f);
     }
 
     private void drawTiles() {
-        var materials = new EnumMap<TileMap.Tile, Material>(TileMap.Tile.class);
-        for (TileMap.Tile tile : TileMap.Tile.values()) {
-            materials.put(tile, pixelMaterial("tiles/" + tile.asset + ".png"));
+        Material[] materials = new Material[TileMap.TILE_NAMES.length];
+        for (int i = 0; i < materials.length; i++) {
+            materials[i] = pixelMaterial("tiles/" + TileMap.TILE_NAMES[i] + ".png");
         }
-        var mesh = new Quad(TILE_SIZE, TILE_SIZE);
+        Quad mesh = new Quad(TILE_SIZE, TILE_SIZE);
         for (int row = 0; row < map.height(); row++) {
             for (int column = 0; column < map.width(); column++) {
-                var tile = new Geometry("Ground tile", mesh);
-                tile.setMaterial(materials.get(map.tileAt(column, row)));
+                Geometry tile = new Geometry("Ground tile", mesh);
+                tile.setMaterial(materials[map.tileNumber(column, row)]);
                 tile.setLocalTranslation(column * TILE_SIZE, pixelY(row), 0f);
                 room.attachChild(tile);
             }
@@ -158,16 +169,17 @@ public class Main extends SimpleApplication {
 
     private void createPlayer() {
         player = new Walker(map);
-        for (Walker.Direction direction : Walker.Direction.values()) {
-            Material[] frames = new Material[SPRITE_FRAMES];
-            for (int frame = 0; frame < frames.length; frame++) {
-                String name = direction.name().toLowerCase(Locale.ROOT) + "-" + frame;
-                frames[frame] = pixelMaterial("hero/" + name + ".png");
-                var renderState = frames[frame].getAdditionalRenderState();
+        // These names follow the direction numbers in Walker.
+        String[] directions = {"south", "west", "east", "north"};
+        for (int direction = 0; direction < directions.length; direction++) {
+            for (int frame = 0; frame < SPRITE_FRAMES; frame++) {
+                String name = directions[direction] + "-" + frame;
+                Material material = pixelMaterial("hero/" + name + ".png");
+                RenderState renderState = material.getAdditionalRenderState();
                 renderState.setBlendMode(BlendMode.Alpha);
                 renderState.setDepthWrite(false);
+                characterArt[direction][frame] = material;
             }
-            characterArt.put(direction, frames);
         }
         sprite = new Geometry("Player", new Quad(SPRITE_WIDTH, SPRITE_HEIGHT));
         sprite.setQueueBucket(RenderQueue.Bucket.Transparent);
@@ -175,7 +187,7 @@ public class Main extends SimpleApplication {
     }
 
     private void drawPlayer() {
-        sprite.setMaterial(characterArt.get(player.facing())[player.frame()]);
+        sprite.setMaterial(characterArt[player.facing()][player.frame()]);
         float centerX = (player.column() + 0.5f) * TILE_SIZE;
         sprite.setLocalTranslation(Math.round(centerX - SPRITE_WIDTH / 2f),
                 Math.round(pixelY(player.row()) + 2f), 1f);
@@ -186,12 +198,12 @@ public class Main extends SimpleApplication {
     }
 
     private Material pixelMaterial(String path) {
-        var key = new TextureKey("art/" + path, true);
+        TextureKey key = new TextureKey("art/" + path, true);
         key.setGenerateMips(false);
         Texture image = assetManager.loadTexture(key);
         image.setMagFilter(Texture.MagFilter.Nearest);
         image.setMinFilter(Texture.MinFilter.NearestNoMipMaps);
-        var material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
+        Material material = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
         material.setTexture("ColorMap", image);
         return material;
     }

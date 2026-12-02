@@ -2,98 +2,100 @@ package game;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
+import java.util.ArrayList;
 
-record TileMap(List<String> rows, Cell spawn) {
-    enum Tile {
-        GRASS('g', "grass", true),
-        FLOWERS('*', "flowers", true),
-        TRAIL('.', "trail", true),
-        TREES('T', "trees", false),
-        WATER('~', "water", false),
-        STONE('#', "stone", false);
+class TileMap {
+    // The symbols and texture names are listed in the same order.
+    private static final String TILE_SYMBOLS = "g*.T~#";
+    static final String[] TILE_NAMES = {"grass", "flowers", "trail", "trees", "water", "stone"};
 
-        final char symbol;
-        final String asset;
-        final boolean walkable;
-
-        Tile(char symbol, String asset, boolean walkable) {
-            this.symbol = symbol;
-            this.asset = asset;
-            this.walkable = walkable;
-        }
-
-        static Tile fromSymbol(char symbol) {
-            if (symbol == 'S') {
-                return TRAIL;
-            }
-            for (Tile tile : values()) {
-                if (tile.symbol == symbol) {
-                    return tile;
-                }
-            }
-            throw new IllegalArgumentException("Unknown tile symbol: " + symbol);
-        }
-    }
-
-    record Cell(int column, int row) {}
+    private final char[][] tiles;
+    private final int startColumn;
+    private final int startRow;
 
     static TileMap load(String path) throws IOException {
-        var stream = TileMap.class.getResourceAsStream(path);
+        InputStream stream = TileMap.class.getResourceAsStream(path);
         if (stream == null) {
             throw new IOException("Missing map: " + path);
         }
-        try (var reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-            return parse(reader.lines().toList());
+
+        ArrayList<String> lines = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+            String line = reader.readLine();
+            while (line != null) {
+                lines.add(line);
+                line = reader.readLine();
+            }
         }
+        return new TileMap(lines);
     }
 
-    static TileMap parse(List<String> rows) {
-        if (rows.isEmpty() || rows.getFirst().isEmpty()) {
+    TileMap(ArrayList<String> lines) {
+        if (lines.isEmpty() || lines.get(0).isEmpty()) {
             throw new IllegalArgumentException("The tile map is empty");
         }
 
-        int width = rows.getFirst().length();
-        Cell spawn = null;
-        for (int row = 0; row < rows.size(); row++) {
-            String line = rows.get(row);
+        int width = lines.get(0).length();
+        tiles = new char[lines.size()][width];
+        int spawnColumn = -1;
+        int spawnRow = -1;
+
+        for (int row = 0; row < lines.size(); row++) {
+            String line = lines.get(row);
             if (line.length() != width) {
                 throw new IllegalArgumentException("Map row " + (row + 1) + " is not " + width + " tiles wide");
             }
             for (int column = 0; column < width; column++) {
                 char symbol = line.charAt(column);
-                Tile.fromSymbol(symbol);
                 if (symbol == 'S') {
-                    if (spawn != null) {
+                    if (spawnRow != -1) {
                         throw new IllegalArgumentException("The map has multiple player starts");
                     }
-                    spawn = new Cell(column, row);
+                    spawnColumn = column;
+                    spawnRow = row;
+                    symbol = '.';
                 }
+                if (TILE_SYMBOLS.indexOf(symbol) == -1) {
+                    throw new IllegalArgumentException("Unknown tile symbol: " + symbol);
+                }
+                tiles[row][column] = symbol;
             }
         }
-        if (spawn == null) {
+        if (spawnRow == -1) {
             throw new IllegalArgumentException("The map needs an S tile for the player start");
         }
-        return new TileMap(List.copyOf(rows), spawn);
+        startColumn = spawnColumn;
+        startRow = spawnRow;
     }
 
     int width() {
-        return rows.getFirst().length();
+        return tiles[0].length;
     }
 
     int height() {
-        return rows.size();
+        return tiles.length;
     }
 
-    Tile tileAt(int column, int row) {
-        return Tile.fromSymbol(rows.get(row).charAt(column));
+    int startColumn() {
+        return startColumn;
     }
 
-    boolean canEnter(Cell cell) {
-        return cell.column() >= 0 && cell.column() < width()
-                && cell.row() >= 0 && cell.row() < height()
-                && tileAt(cell.column(), cell.row()).walkable;
+    int startRow() {
+        return startRow;
+    }
+
+    int tileNumber(int column, int row) {
+        return TILE_SYMBOLS.indexOf(tiles[row][column]);
+    }
+
+    boolean canEnter(int column, int row) {
+        if (column < 0 || column >= width() || row < 0 || row >= height()) {
+            return false;
+        }
+        char tile = tiles[row][column];
+        return tile == 'g' || tile == '*' || tile == '.';
     }
 }

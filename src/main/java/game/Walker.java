@@ -1,34 +1,32 @@
 package game;
 
-final class Walker {
-    enum Direction {
-        SOUTH(0, 1), WEST(-1, 0), EAST(1, 0), NORTH(0, -1);
-
-        final int dx;
-        final int dy;
-
-        Direction(int dx, int dy) {
-            this.dx = dx;
-            this.dy = dy;
-        }
-    }
+class Walker {
+    static final int NO_INPUT = -1;
+    static final int SOUTH = 0;
+    static final int WEST = 1;
+    static final int EAST = 2;
+    static final int NORTH = 3;
 
     private static final float STEP_SECONDS = 0.16f;
 
     private final TileMap map;
-    private TileMap.Cell origin;
-    private TileMap.Cell destination;
-    private Direction facing = Direction.SOUTH;
+    private int column;
+    private int row;
+    private int targetColumn;
+    private int targetRow;
+    private int facing = SOUTH;
     private float elapsed;
     private int footstep = 2;
 
     Walker(TileMap map) {
         this.map = map;
-        origin = map.spawn();
-        destination = origin;
+        column = map.startColumn();
+        row = map.startRow();
+        targetColumn = column;
+        targetRow = row;
     }
 
-    void update(float seconds, Direction direction) {
+    void update(float seconds, int direction) {
         while (seconds > 0f) {
             if (!isWalking() && !beginStep(direction)) {
                 return;
@@ -40,43 +38,64 @@ final class Walker {
                 return;
             }
 
-            origin = destination;
+            column = targetColumn;
+            row = targetRow;
             elapsed = 0f;
             seconds = next - STEP_SECONDS;
         }
     }
 
-    private boolean beginStep(Direction direction) {
-        if (direction == null) {
+    private boolean beginStep(int direction) {
+        int nextColumn = column;
+        int nextRow = row;
+
+        if (direction == NORTH) {
+            nextRow--;
+        } else if (direction == SOUTH) {
+            nextRow++;
+        } else if (direction == WEST) {
+            nextColumn--;
+        } else if (direction == EAST) {
+            nextColumn++;
+        } else {
             return false;
         }
+
         facing = direction;
-        var next = new TileMap.Cell(origin.column() + direction.dx, origin.row() + direction.dy);
-        if (!map.canEnter(next)) {
+        if (!map.canEnter(nextColumn, nextRow)) {
             return false;
         }
-        destination = next;
-        footstep = 3 - footstep;
+        targetColumn = nextColumn;
+        targetRow = nextRow;
+        if (footstep == 1) {
+            footstep = 2;
+        } else {
+            footstep = 1;
+        }
         return true;
     }
 
     private boolean isWalking() {
-        return !origin.equals(destination);
+        return column != targetColumn || row != targetRow;
     }
 
+    // Draw the player partway to the next tile while a step is in progress.
     float column() {
-        return origin.column() + (destination.column() - origin.column()) * elapsed / STEP_SECONDS;
+        return column + (targetColumn - column) * elapsed / STEP_SECONDS;
     }
 
     float row() {
-        return origin.row() + (destination.row() - origin.row()) * elapsed / STEP_SECONDS;
+        return row + (targetRow - row) * elapsed / STEP_SECONDS;
     }
 
-    Direction facing() {
+    int facing() {
         return facing;
     }
 
     int frame() {
-        return isWalking() && elapsed < STEP_SECONDS * 0.75f ? footstep : 0;
+        if (isWalking() && elapsed < STEP_SECONDS * 0.75f) {
+            return footstep;
+        }
+        return 0;
     }
 }
